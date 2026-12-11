@@ -24,10 +24,16 @@ Remplacez impérativement les placeholders `DB_PASSWORD` et `VAULT_SECRET` par d
 
 **Vault existant :** conserver `backend/vault/users.vault.enc` et la valeur de `VAULT_SECRET` avec laquelle il a été chiffré. Ne pas le régénérer.
 
-**Si aucun vault n'existe (nouvelle installation DEV uniquement)** :
+**Création du vault (si aucun vault n'existe)** :
 
 ```powershell
 docker compose --profile setup run --rm --no-deps vault-init
+```
+
+**Réinitialisation des mots de passe (si un vault existe déjà)** :
+
+```powershell
+docker compose --profile setup run --rm --no-deps vault-init node src/create-vault.js --force
 ```
 
 Ce script crée des utilisateurs **démo** ; changer le provisionnement avant toute production. Il est normal que `docker compose up` refuse le démarrage si le vault est absent ou si le secret est erroné : aucune réinitialisation silencieuse.

@@ -12,8 +12,11 @@ Première installation :
 Copy-Item .env.example .env
 # Modifier .env : DB_PASSWORD et VAULT_SECRET, sans écraser un secret déjà utilisé pour le vault.
 New-Item -ItemType Directory -Force backend/vault | Out-Null
-# Uniquement si backend/vault/users.vault.enc n'existe pas : comptes démo DEV.
+# Création initiale du vault DEV (si users.vault.enc n'existe pas) :
 docker compose --profile setup run --rm --no-deps vault-init
+
+# Réinitialisation des mots de passe (si users.vault.enc existe déjà) :
+docker compose --profile setup run --rm --no-deps vault-init node src/create-vault.js --force
 ```
 
 Puis, à chaque lancement :

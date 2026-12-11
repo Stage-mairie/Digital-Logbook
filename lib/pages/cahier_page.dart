@@ -25,6 +25,8 @@ class CahierPage extends StatefulWidget {
 class _CahierPageState extends State<CahierPage> {
   final _searchController = TextEditingController();
   final Set<String> _returningIds = <String>{};
+  final Set<String> _switchingTypeIds = <String>{};
+  final Set<String> _deletingIds = <String>{};
   late final TransmissionService _service;
   late Future<List<Transmission>> _future;
   HistoryCategory _category = HistoryCategory.all;
@@ -94,6 +96,124 @@ class _CahierPageState extends State<CahierPage> {
       if (mounted) {
         setState(() {
           _returningIds.remove(transmission.id);
+        });
+      }
+    }
+  }
+
+  Future<void> _switchType(Transmission transmission) async {
+    final targetType = transmission.type == TransmissionType.don
+        ? TransmissionType.pret
+        : TransmissionType.don;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          targetType == TransmissionType.pret
+              ? 'Convertir en prêt ?'
+              : 'Convertir en don ?',
+        ),
+        content: Text(
+          targetType == TransmissionType.pret
+              ? 'Cette transmission sera enregistrée comme un prêt en cours.'
+              : 'Cette transmission sera enregistrée comme un don définitivement conservé par le bénéficiaire.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Convertir'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _switchingTypeIds.add(transmission.id);
+    });
+
+    try {
+      await _service.switchTransmissionType(transmission.id, targetType);
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            targetType == TransmissionType.pret
+                ? 'Transmission convertie en prêt.'
+                : 'Transmission convertie en don.',
+          ),
+        ),
+      );
+      setState(_load);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _switchingTypeIds.remove(transmission.id);
+        });
+      }
+    }
+  }
+
+  Future<void> _deleteTransmission(Transmission transmission) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Supprimer la transmission ?'),
+        content: Text(
+          'Voulez-vous vraiment supprimer définitivement la transmission '
+          '« ${transmission.equipmentLabel} » destinée à ${transmission.beneficiary} ?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _deletingIds.add(transmission.id);
+    });
+
+    try {
+      await _service.deleteTransmission(transmission.id);
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Transmission supprimée.')),
+      );
+      setState(_load);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _deletingIds.remove(transmission.id);
         });
       }
     }
@@ -243,6 +363,11 @@ class _CahierPageState extends State<CahierPage> {
                         onMarkReturned: transmission.isActiveLoan
                             ? () => _markReturned(transmission)
                             : null,
+                        switchingType:
+                            _switchingTypeIds.contains(transmission.id),
+                        onSwitchType: () => _switchType(transmission),
+                        deleting: _deletingIds.contains(transmission.id),
+                        onDelete: () => _deleteTransmission(transmission),
                       );
                     },
                   ),
@@ -260,6 +385,10 @@ class TransmissionCard extends StatelessWidget {
   final Transmission transmission;
   final VoidCallback? onMarkReturned;
   final bool markingReturned;
+  final VoidCallback? onSwitchType;
+  final bool switchingType;
+  final VoidCallback? onDelete;
+  final bool deleting;
   final Future<Uint8List> Function(String id)? signatureLoader;
   final TransmissionService? receiptService;
 
@@ -268,6 +397,10 @@ class TransmissionCard extends StatelessWidget {
     required this.transmission,
     this.onMarkReturned,
     this.markingReturned = false,
+    this.onSwitchType,
+    this.switchingType = false,
+    this.onDelete,
+    this.deleting = false,
     this.signatureLoader,
     this.receiptService,
   });
@@ -327,11 +460,49 @@ class TransmissionCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
-                if (receiptService != null)
-                  ReceiptDownloadButton(
-                    transmission: transmission,
-                    service: receiptService!,
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (receiptService != null)
+                      ReceiptDownloadButton(
+                        transmission: transmission,
+                        service: receiptService!,
+                      ),
+                    if (onSwitchType != null) ...[
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: isDonation ? 'Changer en prêt' : 'Changer en don',
+                        onPressed: switchingType ? null : onSwitchType,
+                        icon: switchingType
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.swap_horiz_outlined, size: 20),
+                        color: const Color(0xFF214B55),
+                      ),
+                    ],
+                    if (onDelete != null) ...[
+                      const SizedBox(width: 2),
+                      IconButton(
+                        tooltip: 'Supprimer',
+                        onPressed: deleting ? null : onDelete,
+                        icon: deleting
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Color(0xFFD32F2F),
+                                ),
+                              )
+                            : const Icon(Icons.delete_outline, size: 20),
+                        color: const Color(0xFFD32F2F),
+                      ),
+                    ],
+                  ],
+                ),
               ],
             ),
             const SizedBox(height: 6),
@@ -494,28 +665,72 @@ class TransmissionCard extends StatelessWidget {
                 ),
               ],
             ),
-            if (onMarkReturned != null) ...[
+            if (onMarkReturned != null || onSwitchType != null || onDelete != null) ...[
               const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: markingReturned ? null : onMarkReturned,
-                  icon: markingReturned
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.assignment_turned_in_outlined),
-                  label: Text(
-                    markingReturned
-                        ? 'Enregistrement du retour…'
-                        : 'Marquer ce prêt comme rendu',
-                  ),
-                ),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.start,
+                children: [
+                  if (onMarkReturned != null)
+                    FilledButton.icon(
+                      onPressed: markingReturned ? null : onMarkReturned,
+                      icon: markingReturned
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.assignment_turned_in_outlined, size: 18),
+                      label: Text(
+                        markingReturned
+                            ? 'Enregistrement…'
+                            : 'Marquer comme rendu',
+                      ),
+                    ),
+                  if (onSwitchType != null)
+                    OutlinedButton.icon(
+                      onPressed: switchingType ? null : onSwitchType,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF214B55),
+                        side: const BorderSide(color: Color(0xFFB0BEC5)),
+                      ),
+                      icon: switchingType
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.swap_horiz_outlined, size: 18),
+                      label: Text(
+                        switchingType
+                            ? 'Changement…'
+                            : (isDonation ? 'Changer en prêt' : 'Changer en don'),
+                      ),
+                    ),
+                  if (onDelete != null)
+                    OutlinedButton.icon(
+                      onPressed: deleting ? null : onDelete,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFD32F2F),
+                        side: const BorderSide(color: Color(0xFFFFCDD2)),
+                      ),
+                      icon: deleting
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Color(0xFFD32F2F),
+                              ),
+                            )
+                          : const Icon(Icons.delete_outline, size: 18),
+                      label: Text(deleting ? 'Suppression…' : 'Supprimer'),
+                    ),
+                ],
               ),
             ],
           ],

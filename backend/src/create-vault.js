@@ -38,7 +38,8 @@ async function hiddenPrompt(label) {
     };
 
     try {
-        return await rl.question(label);
+        const answer = await rl.question(label);
+        return String(answer || '').replace(/[\r\n]/g, '');
     } finally {
         rl._writeToOutput = originalWrite;
     }

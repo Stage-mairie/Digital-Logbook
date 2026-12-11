@@ -86,7 +86,7 @@ app.use((request, response, next) => {
         );
         response.setHeader(
             'Access-Control-Allow-Methods',
-            'GET, POST, PATCH, OPTIONS'
+            'GET, POST, PATCH, DELETE, OPTIONS'
         );
     }
 
@@ -271,20 +271,24 @@ app.post('/auth/login', async (request, response) => {
         });
     }
 
+    const cleanIdentifier = String(identifier).trim().toLowerCase();
+    const cleanPassword = String(password).replace(/[\r\n]/g, '');
+
     const vault = readVault();
     const user = vault.users.find(
         (item) =>
-            item.identifier.toLowerCase() ===
-            String(identifier).toLowerCase()
+            item.identifier.toLowerCase() === cleanIdentifier
     );
 
     if (!user) {
+        console.warn(`[AUTH] Connexion refusée : utilisateur "${cleanIdentifier}" inconnu dans le vault.`);
         return response.status(401).json({ error: 'Identifiants invalides.' });
     }
 
-    const passwordValid = await argon2.verify(user.passwordHash, password);
+    const passwordValid = await argon2.verify(user.passwordHash, cleanPassword);
 
     if (!passwordValid) {
+        console.warn(`[AUTH] Connexion refusée : mot de passe incorrect pour "${cleanIdentifier}".`);
         return response.status(401).json({ error: 'Identifiants invalides.' });
     }
 
@@ -843,6 +847,103 @@ app.patch('/transmissions/:id/return', requireSession, async (request, response)
         ok: true,
         item: rowToTransmission(result.rows[0])
     });
+});
+
+app.patch('/transmissions/:id/type', requireSession, async (request, response) => {
+    const id = String(request.params.id || '').trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        return response.status(400).json({ error: 'Identifiant invalide.' });
+    }
+
+    const existing = await query(
+        'SELECT type FROM transmissions WHERE id = $1',
+        [id]
+    );
+
+    if (existing.rowCount === 0) {
+        return response.status(404).json({ error: 'Transmission introuvable.' });
+    }
+
+    const currentType = existing.rows[0].type;
+    const requestType = request.body?.type ? String(request.body.type).trim().toLowerCase() : null;
+    let targetType;
+    if (requestType) {
+        if (!['don', 'pret'].includes(requestType)) {
+            return response.status(400).json({ error: 'Le type doit être "don" ou "pret".' });
+        }
+        targetType = requestType;
+    } else {
+        targetType = currentType === 'don' ? 'pret' : 'don';
+    }
+
+    if (targetType === 'pret') {
+        await query(
+            `UPDATE transmissions
+             SET type = 'pret',
+                 loan_status = 'en_cours',
+                 returned_at = NULL,
+                 returned_by = NULL,
+                 returned_by_id = NULL,
+                 return_comment = NULL
+             WHERE id = $1`,
+            [id]
+        );
+    } else {
+        await query(
+            `UPDATE transmissions
+             SET type = 'don',
+                 loan_status = NULL,
+                 returned_at = NULL,
+                 returned_by = NULL,
+                 returned_by_id = NULL,
+                 return_comment = NULL
+             WHERE id = $1`,
+            [id]
+        );
+    }
+
+    const updatedResult = await query(
+        `SELECT id, type, equipment_type, equipment_model, custom_equipment,
+                quantity, beneficiary, content, author, author_id, loan_status,
+                returned_at, returned_by, returned_by_id, return_comment,
+                created_at, signer_name, signed_at,
+                (signature_png IS NOT NULL) AS has_signature,
+                COALESCE((
+                    SELECT json_agg(json_build_object(
+                        'equipmentType', ti.equipment_type,
+                        'equipmentModel', ti.equipment_model,
+                        'customEquipment', ti.custom_equipment,
+                        'quantity', ti.quantity
+                    ) ORDER BY ti.line_number)
+                    FROM transmission_items ti
+                    WHERE ti.transmission_id = transmissions.id
+                ), '[]'::json) AS equipment_items
+         FROM transmissions WHERE id = $1`,
+        [id]
+    );
+
+    response.json({
+        ok: true,
+        item: rowToTransmission(updatedResult.rows[0])
+    });
+});
+
+app.delete('/transmissions/:id', requireSession, async (request, response) => {
+    const id = String(request.params.id || '').trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        return response.status(400).json({ error: 'Identifiant invalide.' });
+    }
+
+    const result = await query(
+        'DELETE FROM transmissions WHERE id = $1 RETURNING id',
+        [id]
+    );
+
+    if (result.rowCount === 0) {
+        return response.status(404).json({ error: 'Transmission introuvable.' });
+    }
+
+    response.json({ ok: true, id: result.rows[0].id });
 });
 
 // ------------------------------------------------------------

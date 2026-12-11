@@ -9,7 +9,11 @@
 
 ## Cahier et retours
 
-Sur la tablette, le cahier présente les 7 derniers jours ; la recherche permet d'interroger tout l'historique. Le Web affiche l'historique complet, avec recherche et export. Les prêts non rendus disposent du bouton **Marquer comme rendu** : validation + commentaire de retour facultatif (max. 1 000 caractères) ; la date et l'utilisateur sont enregistrés. La carte distingue le commentaire du prêt et celui du retour, même si le second est vide.
+Sur la tablette et l'interface Web, le cahier affiche les opérations enregistrées. Les cartes d'historique permettent d'effectuer toutes les actions :
+- **Marquer comme rendu** (prêts en cours) : validation + commentaire de retour facultatif (max. 1 000 caractères) ;
+- **Changer de type (Don ↔ Prêt)** : conversion directe avec boite de dialogue de confirmation (réinitialise le statut de prêt et de retour le cas échéant) ;
+- **Supprimer** : suppression définitive de la transmission avec confirmation de sécurité ;
+- **Télécharger le bon (PDF)** : téléchargement du reçu d'accusé de réception.
 
 ## Backend et catalogue
 
@@ -19,6 +23,8 @@ Le catalogue provient de `equipment_catalog` (PostgreSQL), initialisé de façon
 - `GET /transmissions` ; `GET /transmissions?days=7` ; `GET /transmissions?q=...`
 - `POST /transmissions`
 - `PATCH /transmissions/:id/return` avec JSON `{ "returnComment": "..." }`
+- `PATCH /transmissions/:id/type` avec JSON `{ "type": "don"|"pret" }`
+- `DELETE /transmissions/:id`
 - `GET /transmissions/:id/signature` (authentifiée)
 
 Voir [ARCHITECTURE.md](ARCHITECTURE.md) et [SIGNATURES_RGPD.md](SIGNATURES_RGPD.md).

@@ -25,6 +25,8 @@ class HistoriqueWebPage extends StatefulWidget {
 class _HistoriqueWebPageState extends State<HistoriqueWebPage> {
   final _searchController = TextEditingController();
   final Set<String> _returningIds = <String>{};
+  final Set<String> _switchingTypeIds = <String>{};
+  final Set<String> _deletingIds = <String>{};
   late final TransmissionService _service;
 
   bool _loading = true;
@@ -181,6 +183,124 @@ class _HistoriqueWebPageState extends State<HistoriqueWebPage> {
       if (mounted) {
         setState(() {
           _returningIds.remove(transmission.id);
+        });
+      }
+    }
+  }
+
+  Future<void> _switchType(Transmission transmission) async {
+    final targetType = transmission.type == TransmissionType.don
+        ? TransmissionType.pret
+        : TransmissionType.don;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          targetType == TransmissionType.pret
+              ? 'Convertir en prêt ?'
+              : 'Convertir en don ?',
+        ),
+        content: Text(
+          targetType == TransmissionType.pret
+              ? 'Cette transmission sera enregistrée comme un prêt en cours.'
+              : 'Cette transmission sera enregistrée comme un don définitivement conservé par le bénéficiaire.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Convertir'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _switchingTypeIds.add(transmission.id);
+    });
+
+    try {
+      await _service.switchTransmissionType(transmission.id, targetType);
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            targetType == TransmissionType.pret
+                ? 'Transmission convertie en prêt.'
+                : 'Transmission convertie en don.',
+          ),
+        ),
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _switchingTypeIds.remove(transmission.id);
+        });
+      }
+    }
+  }
+
+  Future<void> _deleteTransmission(Transmission transmission) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Supprimer la transmission ?'),
+        content: Text(
+          'Voulez-vous vraiment supprimer définitivement la transmission '
+          '« ${transmission.equipmentLabel} » destinée à ${transmission.beneficiary} ?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _deletingIds.add(transmission.id);
+    });
+
+    try {
+      await _service.deleteTransmission(transmission.id);
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Transmission supprimée.')),
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _deletingIds.remove(transmission.id);
         });
       }
     }
@@ -365,6 +485,10 @@ class _HistoriqueWebPageState extends State<HistoriqueWebPage> {
             onMarkReturned: transmission.isActiveLoan
                 ? () => _markReturned(transmission)
                 : null,
+            switchingType: _switchingTypeIds.contains(transmission.id),
+            onSwitchType: () => _switchType(transmission),
+            deleting: _deletingIds.contains(transmission.id),
+            onDelete: () => _deleteTransmission(transmission),
           );
         },
       ),

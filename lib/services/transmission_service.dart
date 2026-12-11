@@ -235,6 +235,49 @@ class TransmissionService {
     return Transmission.fromJson(body['item'] as Map<String, dynamic>);
   }
 
+  Future<Transmission> switchTransmissionType(
+    String id,
+    TransmissionType targetType,
+  ) async {
+    final response = await http.patch(
+      Uri.parse('${ApiConfig.baseUrl}/transmissions/$id/type'),
+      headers: await _headers(),
+      body: jsonEncode({'type': targetType.apiValue}),
+    );
+
+    if (response.statusCode == 401) {
+      throw const TransmissionException('Session expirée. Reconnectez-vous.');
+    }
+
+    if (response.statusCode != 200) {
+      throw TransmissionException(_readError(
+        response,
+        fallback: 'Impossible de modifier le type de transmission.',
+      ));
+    }
+
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return Transmission.fromJson(body['item'] as Map<String, dynamic>);
+  }
+
+  Future<void> deleteTransmission(String id) async {
+    final response = await http.delete(
+      Uri.parse('${ApiConfig.baseUrl}/transmissions/$id'),
+      headers: await _headers(),
+    );
+
+    if (response.statusCode == 401) {
+      throw const TransmissionException('Session expirée. Reconnectez-vous.');
+    }
+
+    if (response.statusCode != 200) {
+      throw TransmissionException(_readError(
+        response,
+        fallback: 'Impossible de supprimer cette transmission.',
+      ));
+    }
+  }
+
   String _readError(
     http.Response response, {
     required String fallback,
